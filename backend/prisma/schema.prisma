@@ -1,0 +1,128 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Position {
+  QB
+  RB
+  WR
+  TE
+  DEF
+  K
+}
+
+model Team {
+  id           Int      @id @default(autoincrement())
+  abbreviation String   @unique
+  name         String
+  players      Player[]
+}
+
+model Player {
+  id         Int              @id @default(autoincrement())
+  // nflverse gsis_id, unique per player, used to match ingested stats
+  gsisId     String?          @unique
+  fullName   String
+  position   Position
+  teamId     Int?
+  team       Team?            @relation(fields: [teamId], references: [id])
+  weekStats  PlayerWeekStat[]
+  salaries   Salary[]
+  projections Projection[]
+  lineupSlots LineupSlot[]
+
+  @@index([fullName])
+  @@index([position])
+}
+
+// Historical / actual weekly performance, ingested from nflverse public data.
+model PlayerWeekStat {
+  id               Int      @id @default(autoincrement())
+  playerId         Int
+  player           Player   @relation(fields: [playerId], references: [id])
+  season           Int
+  week             Int
+  teamAbbr         String
+  opponentAbbr     String?
+  passingYards     Float    @default(0)
+  passingTds       Float    @default(0)
+  interceptions    Float    @default(0)
+  rushingYards     Float    @default(0)
+  rushingTds       Float    @default(0)
+  receptions       Float    @default(0)
+  receivingYards   Float    @default(0)
+  receivingTds     Float    @default(0)
+  fumblesLost      Float    @default(0)
+  fantasyPointsPPR Float    @default(0)
+
+  @@unique([playerId, season, week])
+  @@index([season, week])
+}
+
+// FanDuel salary data, uploaded via CSV export (FanDuel has no public salary API).
+model Salary {
+  id            Int      @id @default(autoincrement())
+  playerId      Int?
+  player        Player?  @relation(fields: [playerId], references: [id])
+  rawName       String
+  rawTeam       String?
+  season        Int
+  week          Int
+  site          String   @default("fanduel")
+  salary        Int
+  gameInfo      String?
+  opponentAbbr  String?
+  injuryStatus  String?
+  fdPlayerId    String?
+  createdAt     DateTime @default(now())
+
+  @@unique([fdPlayerId, season, week, site])
+  @@index([season, week, site])
+}
+
+// Computed weekly point projections.
+model Projection {
+  id              Int      @id @default(autoincrement())
+  playerId        Int
+  player          Player   @relation(fields: [playerId], references: [id])
+  season          Int
+  week            Int
+  source          String   @default("rolling_avg_v1")
+  projectedPoints Float
+  floor           Float?
+  ceiling         Float?
+  createdAt       DateTime @default(now())
+
+  @@unique([playerId, season, week, source])
+  @@index([season, week])
+}
+
+model Lineup {
+  id             Int          @id @default(autoincrement())
+  name           String
+  season         Int
+  week           Int
+  site           String       @default("fanduel")
+  totalSalary    Int
+  totalProjected Float
+  createdAt      DateTime     @default(now())
+  slots          LineupSlot[]
+}
+
+model LineupSlot {
+  id              Int     @id @default(autoincrement())
+  lineupId        Int
+  lineup          Lineup  @relation(fields: [lineupId], references: [id], onDelete: Cascade)
+  slot            String // QB, RB1, RB2, WR1, WR2, WR3, TE, FLEX, DEF
+  playerId        Int
+  player          Player  @relation(fields: [playerId], references: [id])
+  salary          Int
+  projectedPoints Float
+
+  @@index([lineupId])
+}
